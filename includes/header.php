@@ -40,6 +40,18 @@ $currentName = $_SESSION['full_name'] ?? null;
       <?php else: ?>
         <a href="index.php#login-box" class="btn btn-sm btn-gold">Log in</a>
       <?php endif; ?>
+      <?php if (!empty($_SESSION['user_id']) && !empty($_SESSION['roles']) && count($_SESSION['roles']) > 1): ?>
+  <form method="POST" action="switch-role.php" style="display: inline-flex; align-items: center; gap: 0.35rem; margin-right: 0.75rem;">
+    <label for="target_role" style="font-size: 0.85rem;">Role:</label>
+    <select id="target_role" name="target_role" onchange="this.form.submit()" style="padding: 0.25rem 0.4rem;">
+      <?php foreach ($_SESSION['roles'] as $r): ?>
+        <option value="<?= htmlspecialchars((string)$r, ENT_QUOTES, 'UTF-8') ?>" <?= (($_SESSION['role'] ?? '') === $r) ? 'selected' : '' ?>>
+          <?= htmlspecialchars((string)$r, ENT_QUOTES, 'UTF-8') ?>
+        </option>
+      <?php endforeach; ?>
+    </select>
+  </form>
+<?php endif; ?>
     </nav>
   </div>
 </header>

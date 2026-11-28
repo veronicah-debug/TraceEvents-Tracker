@@ -11,15 +11,6 @@ function e(?string $value): string
     return htmlspecialchars($value ?? '', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
-function role_home(?string $role): string
-{
-    return match ($role) {
-        'STUDENT'    => 'my-tickets.php',
-        'ORGANIZER'  => 'organizer.php',
-        'MANAGEMENT' => 'management.php',
-        default      => 'index.php',
-    };
-}
 
 function require_role(string $requiredRole): void
 {
