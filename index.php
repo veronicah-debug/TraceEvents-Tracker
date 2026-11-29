@@ -3,6 +3,7 @@
 declare(strict_types=1);
 require_once 'includes/db.php';
 require_once 'includes/auth.php';
+require_once 'includes/roles.php';
 
 if (!empty($_SESSION['user_id']) && !empty($_SESSION['role'])) {
     header('Location: ' . role_home($_SESSION['role']));
@@ -33,6 +34,15 @@ $stmt = $conn->prepare(
 $stmt->execute();
 $upcomingEvents = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $stmt->close();
+
+$r = $conn->query("SELECT COUNT(*) FROM event");
+$stats['total_events'] = (int)$r->fetch_row()[0];
+
+$r = $conn->query("SELECT COUNT(*) FROM event WHERE event_date < CURDATE()");
+$stats['past_events'] = (int)$r->fetch_row()[0];
+
+$r = $conn->query("SELECT COUNT(*) FROM registration WHERE registration_status = 'CONFIRMED'");
+$stats['registrations'] = (int)$r->fetch_row()[0];
 
 $categories = array_values(array_unique(array_filter(array_map(
     static fn(array $row): string => strtoupper(trim((string)($row['event_category'] ?? ''))),
@@ -70,7 +80,7 @@ include 'includes/header.php';
         <div class="form-group">
           <label for="login_id">Strathmore Email / Admission / ID</label>
           <input type="text" id="login_id" name="login_id" class="form-control"
-                 placeholder="e.g. amina.kamau@example.test or DEMO/001" required />
+                 placeholder="e.g. amina.kamau@strathmore.edu or SCT/212/0002" required />
         </div>
 
         <div class="form-group">
@@ -84,6 +94,35 @@ include 'includes/header.php';
       <p style="margin-top: 0.75rem; font-size: 0.9rem;">
         New to Trace? <a href="create-account.php">Activate your account</a>
       </p>
+    </div>
+  </div>
+</section>
+
+<section class="section-pad" style="padding-top: 2rem; padding-bottom: 1rem;">
+  <div class="container">
+    <div style="display: flex; gap: 1.5rem; flex-wrap: wrap; justify-content: center;">
+
+      <div class="card-panel" style="flex: 1; min-width: 180px; text-align: center; padding: 1.5rem 2rem;">
+        <div style="font-size: 2.5rem; font-weight: 700; color: #7c3aed;">
+          <?= $stats['total_events'] ?>
+        </div>
+        <div style="font-size: 0.95rem; color: #555; margin-top: 0.25rem;">Total Events</div>
+      </div>
+
+      <div class="card-panel" style="flex: 1; min-width: 180px; text-align: center; padding: 1.5rem 2rem;">
+        <div style="font-size: 2.5rem; font-weight: 700; color: #b45309;">
+          <?= $stats['past_events'] ?>
+        </div>
+        <div style="font-size: 0.95rem; color: #555; margin-top: 0.25rem;">Past Events</div>
+      </div>
+
+      <div class="card-panel" style="flex: 1; min-width: 180px; text-align: center; padding: 1.5rem 2rem;">
+        <div style="font-size: 2.5rem; font-weight: 700; color: #065f46;">
+          <?= $stats['registrations'] ?>
+        </div>
+        <div style="font-size: 0.95rem; color: #555; margin-top: 0.25rem;">Registrations</div>
+      </div>
+
     </div>
   </div>
 </section>
@@ -163,7 +202,6 @@ include 'includes/header.php';
   </div>
 </section>
 
-<!-- Pop-up Login Modal (triggered from header Login button or error redirect) -->
 <div id="traceLoginModal"
      role="dialog"
      aria-modal="true"
@@ -186,7 +224,7 @@ include 'includes/header.php';
       <div class="form-group">
         <label for="modal_login_id">Strathmore Email / Admission / ID</label>
         <input type="text" id="modal_login_id" name="login_id" class="form-control"
-               placeholder="e.g. amina.kamau@example.test or DEMO/001" required />
+               placeholder="e.g. amina.kamau@strathmore.edu or SCT/212/0002" required />
       </div>
 
       <div class="form-group">
@@ -230,7 +268,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.key === 'Escape') closeLoginModal();
   });
 
-  // Wire top navigation Login link/button if present in includes/header.php
   document.querySelectorAll('header a[href*="login"], header button[data-open-login]').forEach((el) => {
     el.addEventListener('click', (e) => {
       if (window.innerWidth >= 768) {

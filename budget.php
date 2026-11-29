@@ -2,12 +2,13 @@
 // budget.php - cost lines for one event, and the estimate worked out from them
 require_once 'includes/db.php';
 require_once 'includes/auth.php';
+require_once 'includes/roles.php';
 
-if (!is_logged_in() || !in_array($_SESSION['role'], ['ORGANIZER', 'MANAGEMENT'], true)) {
+if (empty($_SESSION['user_id']) || !in_array($_SESSION['role'], ['ORGANIZER', 'MANAGEMENT'], true)) {
     header('Location: index.php?error=access');
     exit;
 }
-$uid      = $_SESSION['user_id'];
+$uid      = (int) $_SESSION['user_id'];
 $role     = $_SESSION['role'];
 $event_id = (int) ($_POST['event_id'] ?? $_GET['id'] ?? 0);
 
@@ -26,7 +27,6 @@ if (!$event || ($role === 'ORGANIZER' && $event['created_by'] != $uid)) {
 }
 $price = (float) $event['ticket_price'];
 
-// the expected attendance saved earlier (0 if none yet)
 function get_expected($conn, $event_id) {
     $stmt = mysqli_prepare($conn, 'SELECT expected_attendance FROM budget_estimate WHERE event_id = ? LIMIT 1');
     mysqli_stmt_bind_param($stmt, 'i', $event_id);
@@ -35,7 +35,6 @@ function get_expected($conn, $event_id) {
     return $row ? (int) $row['expected_attendance'] : 0;
 }
 
-// recalculate the estimate from the cost lines and save it in budget_estimate
 function save_estimate($conn, $event_id, $uid, $price, $expected) {
     $stmt = mysqli_prepare($conn, 'SELECT COALESCE(SUM(estimated_cost), 0) AS total FROM budget_item WHERE event_id = ?');
     mysqli_stmt_bind_param($stmt, 'i', $event_id);
@@ -65,7 +64,7 @@ function save_estimate($conn, $event_id, $uid, $price, $expected) {
     mysqli_stmt_execute($stmt);
 }
 
-$categories = enum_values($conn, 'budget_item', 'item_category');
+$categories = ['VENUE', 'TRANSPORT', 'FOOD', 'PUBLICITY', 'EQUIPMENT', 'ENTERTAINMENT', 'OTHER'];
 
 // ADD a cost line (organizers only)
 if ($role === 'ORGANIZER' && isset($_POST['item_name'])) {
@@ -79,7 +78,7 @@ if ($role === 'ORGANIZER' && isset($_POST['item_name'])) {
         mysqli_stmt_execute($stmt);
         save_estimate($conn, $event_id, $uid, $price, get_expected($conn, $event_id));
     }
-    header('Location: budget.php?id=' . $event_id);   // reload: a refresh cannot re-send the form
+    header('Location: budget.php?id=' . $event_id);
     exit;
 }
 
@@ -104,7 +103,6 @@ while ($row = mysqli_fetch_assoc($result)) {
     $total_cost += $row['estimated_cost'];
 }
 
-// THE ESTIMATE
 $expected   = get_expected($conn, $event_id);
 $income     = $price * $expected;
 $balance    = $income - $total_cost;

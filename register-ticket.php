@@ -3,6 +3,7 @@
 declare(strict_types=1);
 require_once 'includes/db.php';
 require_once 'includes/auth.php';
+require_once 'includes/mailer.php';
 require_role('STUDENT');
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -23,9 +24,9 @@ if ($eventId <= 0 || $ticketTypeId <= 0) {
 try {
     $conn->begin_transaction();
 
-    // Lock event row to prevent overbooking under concurrent requests
     $evStmt = $conn->prepare(
-        "SELECT event_id, event_name, capacity, registration_deadline, event_status
+        "SELECT event_id, event_name, capacity, registration_deadline, event_status,
+                event_date, start_time, venue
          FROM event
          WHERE event_id = ?
          FOR UPDATE"
@@ -43,7 +44,6 @@ try {
         throw new RuntimeException('Registration deadline for this event has passed.');
     }
 
-    // Check ticket type availability
     $ttStmt = $conn->prepare(
         "SELECT ticket_type_id, quantity
          FROM ticket_type
@@ -58,7 +58,6 @@ try {
         throw new RuntimeException('Selected ticket category is unavailable.');
     }
 
-    // Check duplicate registration for this student & event
     $dupStmt = $conn->prepare(
         "SELECT registration_id
          FROM registration
@@ -74,7 +73,6 @@ try {
         throw new RuntimeException('You are already registered for this event.');
     }
 
-    // Check event capacity
     $cntStmt = $conn->prepare(
         "SELECT COUNT(*) AS total_reg
          FROM registration
@@ -89,7 +87,6 @@ try {
         throw new RuntimeException('Sorry, this event is fully booked.');
     }
 
-    // Insert registration
     $regStmt = $conn->prepare(
         "INSERT INTO registration (student_id, event_id, ticket_type_id, registration_status)
          VALUES (?, ?, ?, 'CONFIRMED')"
@@ -99,7 +96,6 @@ try {
     $registrationId = (int)$conn->insert_id;
     $regStmt->close();
 
-    // Generate privacy-safe random QR reference (no personal info)
     $qrRef = 'TET-' . strtoupper(bin2hex(random_bytes(10)));
 
     $tktStmt = $conn->prepare(
@@ -112,6 +108,29 @@ try {
 
     $conn->commit();
     log_access($conn, $studentId, 'REGISTER_EVENT', 'REGISTRATION', $registrationId, 'SUCCESS', 'Event ID: ' . $eventId);
+
+    // Fetch student email and name for the confirmation email
+    $uStmt = $conn->prepare(
+        "SELECT first_name, last_name, email FROM user_account WHERE user_id = ? LIMIT 1"
+    );
+    $uStmt->bind_param('i', $studentId);
+    $uStmt->execute();
+    $student = $uStmt->get_result()->fetch_assoc();
+    $uStmt->close();
+
+    if ($student && !empty($student['email'])) {
+        $formattedDate = date('l, d F Y', strtotime((string)$event['event_date']));
+        $formattedTime = substr((string)$event['start_time'], 0, 5);
+        send_ticket_confirmation(
+            $student['email'],
+            trim($student['first_name'] . ' ' . $student['last_name']),
+            $event['event_name'],
+            $formattedDate,
+            $formattedTime,
+            $event['venue'],
+            $qrRef
+        );
+    }
 
     $_SESSION['flash_success'] = 'Registration confirmed! Your ticket reference is ' . $qrRef . '.';
     header('Location: my-tickets.php');

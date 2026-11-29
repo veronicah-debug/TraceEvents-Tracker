@@ -9,7 +9,6 @@ $userId = (int)$_SESSION['user_id'];
 $message = '';
 $error = '';
 
-// Fetch clubs this organizer belongs to
 $clubStmt = $conn->prepare(
     "SELECT c.club_id, c.club_name
      FROM club_member cm
@@ -23,11 +22,10 @@ $clubStmt->close();
 
 $clubIds = array_column($clubs, 'club_id');
 
-// Helper to handle safe event place/banner image upload
 function handle_event_image_upload(array $file, string &$errOut): ?string
 {
     if (($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
-        return null; // Optional upload; fallback image will be used
+        return null;
     }
     if (($file['error'] ?? UPLOAD_ERR_OK) !== UPLOAD_ERR_OK) {
         $errOut = 'Image upload failed. Please try another file.';
@@ -76,8 +74,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $venue       = trim($_POST['venue'] ?? '');
         $eventDate   = trim($_POST['event_date'] ?? '');
         $startTime   = trim($_POST['start_time'] ?? '');
+        $endTime     = trim($_POST['end_time'] ?? '');
         $capacity    = (int)($_POST['capacity'] ?? 0);
         $ticketPrice = (float)($_POST['ticket_price'] ?? 0);
+
+        $endTimeVal  = $endTime !== '' ? $endTime : null;
 
         if (!in_array($clubId, $clubIds, true)) {
             $error = 'Your account is not linked to this club, so you cannot create events for it.';
@@ -89,11 +90,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $stmt = $conn->prepare(
                     "INSERT INTO event
                      (club_id, created_by, event_name, description, event_category, venue, image_path,
-                      event_date, start_time, capacity, ticket_price, event_status)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_APPROVAL')"
+                      event_date, start_time, end_time, capacity, ticket_price, event_status)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_APPROVAL')"
                 );
                 $stmt->bind_param(
-                    'iisssssssid',
+                    'iissssssssid',
                     $clubId,
                     $userId,
                     $eventName,
@@ -103,6 +104,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $uploadedPath,
                     $eventDate,
                     $startTime,
+                    $endTimeVal,
                     $capacity,
                     $ticketPrice
                 );
@@ -110,7 +112,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $newEventId = (int)$conn->insert_id;
                 $stmt->close();
 
-                // Create default ticket type so students can register once approved
                 $ttStmt = $conn->prepare(
                     "INSERT INTO ticket_type (event_id, type_name, ticket_price, quantity, description)
                      VALUES (?, 'General Admission', ?, ?, 'Standard admission')"
@@ -188,9 +189,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $totalCost = (float)($costStmt->get_result()->fetch_assoc()['total_cost'] ?? 0);
             $costStmt->close();
 
-            $expectedIncome = $price * $expected;
+            $expectedIncome   = $price * $expected;
             $projectedBalance = $expectedIncome - $totalCost;
-            $breakEven = ($price > 0) ? (int)ceil($totalCost / $price) : null;
+            $breakEven        = ($price > 0) ? (int)ceil($totalCost / $price) : null;
 
             $insStmt = $conn->prepare(
                 "INSERT INTO budget_estimate
@@ -214,7 +215,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $message = 'Budget estimate saved.';
         }
     } elseif ($action === 'verify_ticket') {
-        $qrRef = trim($_POST['qr_reference'] ?? '');
+        $qrRef   = trim($_POST['qr_reference'] ?? '');
         $eventId = (int)($_POST['event_id'] ?? 0);
 
         $tStmt = $conn->prepare(
@@ -282,7 +283,6 @@ include 'includes/header.php';
     <?php if ($message !== ''): ?><div class="alert alert-success"><?= e($message) ?></div><?php endif; ?>
     <?php if ($error !== ''): ?><div class="alert alert-error"><?= e($error) ?></div><?php endif; ?>
 
-    <!-- Create Event with Event Place Image -->
     <div class="card-panel">
       <h3>Create Event &amp; Upload Event Place Image</h3>
       <?php if (empty($clubs)): ?>
@@ -326,6 +326,10 @@ include 'includes/header.php';
               <input type="time" name="start_time" class="form-control" required />
             </div>
             <div class="form-group">
+              <label>End Time (optional)</label>
+              <input type="time" name="end_time" class="form-control" />
+            </div>
+            <div class="form-group">
               <label>Capacity</label>
               <input type="number" name="capacity" min="1" class="form-control" required />
             </div>
@@ -350,7 +354,6 @@ include 'includes/header.php';
       <?php endif; ?>
     </div>
 
-    <!-- My Events, Place Photos, Budget & Gate Check-In -->
     <div class="card-panel">
       <h3>My Events, Venue Photos, Budget &amp; Attendance</h3>
       <div class="table-wrap">
@@ -370,12 +373,15 @@ include 'includes/header.php';
               <?php
                 $eid = (int)$ev['event_id'];
                 $imgSrc = resolve_event_image($ev['image_path'], $ev['venue'], $ev['event_category']);
+                $startFmt = substr((string)$ev['start_time'], 0, 5);
+                $endFmt   = !empty($ev['end_time']) ? substr((string)$ev['end_time'], 0, 5) : '';
+                $timeRange = $endFmt !== '' ? $startFmt . ' – ' . $endFmt : $startFmt;
               ?>
               <tr>
                 <td><img src="<?= e($imgSrc) ?>" alt="<?= e($ev['venue']) ?>" class="thumb-sm" /></td>
                 <td>
                   <strong><?= e($ev['event_name']) ?></strong><br />
-                  📍 <?= e($ev['venue']) ?> &bull; <?= e($ev['event_date']) ?>
+                  📍 <?= e($ev['venue']) ?> &bull; <?= e($ev['event_date']) ?> &bull; <?= e($timeRange) ?>
                   <?php if (!empty($ev['rejection_reason'])): ?>
                     <div class="alert alert-error" style="margin-top:6px; padding:6px 10px;">
                       Rejection reason: <?= e($ev['rejection_reason']) ?>
@@ -415,7 +421,6 @@ include 'includes/header.php';
       </div>
     </div>
 
-    <!-- Add Budget Item -->
     <?php if (!empty($myEvents)): ?>
       <div class="card-panel">
         <h3>Add Budget Cost Item</h3>

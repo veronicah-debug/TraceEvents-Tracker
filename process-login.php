@@ -37,10 +37,10 @@ $amsId = (string)$amsMember['ams_id'];
 $stmt = $conn->prepare(
     "SELECT user_id, first_name, last_name, email, role, account_status
      FROM user_account
-     WHERE (admission_no = ? OR identity_ref = ?)
+     WHERE (admission_no = ? OR identity_ref = ? OR email = ?)
      LIMIT 1"
 );
-$stmt->bind_param('ss', $amsId, $amsId);
+$stmt->bind_param('sss', $amsId, $amsId, $amsMember['email']);
 $stmt->execute();
 $traceUser = $stmt->get_result()->fetch_assoc();
 $stmt->close();
